@@ -184,6 +184,37 @@ def test_transfer_redacts_credentials_and_reuses_success(monkeypatch, tmp_path):
     assert all("secret" not in str(item) for item in calls)
 
 
+def test_generic_transfer_retries_registry_constructor_failure(monkeypatch, tmp_path):
+    import rompy.postprocess.transfer as transfer_module
+
+    attempts = []
+    lookups = []
+
+    class Destination:
+        def put(self, source, target):
+            attempts.append(target)
+
+    def get_transfer(_):
+        lookups.append(True)
+        if len(lookups) == 1:
+            raise RuntimeError("temporary registry failure")
+        return Destination()
+
+    monkeypatch.setattr(transfer_module, "get_transfer", get_transfer)
+    result = TransferPostprocessor(
+        TransferPostprocessorConfig(
+            destinations=["s3://bucket/archive"],
+            artifact_types=[ArtifactType.TEXT],
+            max_retries=1,
+        )
+    ).process(PostprocessContext.from_run_result(_run(tmp_path), staging_dir=tmp_path))
+
+    assert result.success
+    assert attempts == ["s3://bucket/archive/result.txt"]
+    assert len(lookups) == 2
+    assert result.metadata["transfer"]["pairs"][0]["attempts"] == 2
+
+
 def test_signed_url_is_live_only_and_fragments_are_not_evidence(monkeypatch, tmp_path):
     import rompy.postprocess.transfer as transfer_module
 
@@ -332,6 +363,133 @@ def test_successful_pairs_replay_from_disk_after_partial_failure(monkeypatch, tm
     assert sum("first" in target for target in calls) == 1
     assert second.metadata["transfer"]["replayed_pairs"] == 1
     assert "token=one" not in json.dumps(second.model_dump(mode="json"))
+
+
+def test_native_restart_transfer_uses_run_and_utc_timestamp_path(tmp_path, monkeypatch):
+    import rompy.postprocess.transfer as transfer_module
+
+    run = _run(tmp_path)
+    run.run_id = "native-run-20230101"
+    targets = []
+
+    class Destination:
+        def exists(self, target):
+            return False
+
+        def put(self, source, target):
+            targets.append(target)
+
+    monkeypatch.setattr(transfer_module, "get_transfer", lambda _: Destination())
+    config = TransferPostprocessorConfig(
+        destinations=["oceanum://reserved-campaign"],
+        artifact_types=[ArtifactType.TEXT],
+        restart_run_name=run.run_id,
+        restart_time=datetime(2023, 1, 1, 12, tzinfo=timezone.utc),
+    )
+    result = TransferPostprocessor(config).process(
+        PostprocessContext.from_run_result(run, staging_dir=tmp_path)
+    )
+    assert result.success
+    assert targets == [
+        "oceanum://reserved-campaign/native-run-20230101/20230101T120000Z/result.txt"
+    ]
+
+
+def test_native_restart_transfer_rejects_existing_artifact_path(tmp_path, monkeypatch):
+    import rompy.postprocess.transfer as transfer_module
+
+    run = _run(tmp_path)
+    run.run_id = "native-run"
+    attempted = []
+
+    class ExistingDestination:
+        def exists(self, target):
+            return True
+
+        def put(self, source, target):
+            attempted.append(target)
+
+    monkeypatch.setattr(transfer_module, "get_transfer", lambda _: ExistingDestination())
+    result = TransferPostprocessor(
+        TransferPostprocessorConfig(
+            destinations=["oceanum://reserved-campaign"],
+            artifact_types=[ArtifactType.TEXT],
+            restart_run_name=run.run_id,
+            restart_time=datetime(2023, 1, 1, 12, tzinfo=timezone.utc),
+            failure_policy=PostprocessFailurePolicy.FAIL_FAST,
+        )
+    ).process(PostprocessContext.from_run_result(run, staging_dir=tmp_path))
+    assert isinstance(result, PostprocessFailure)
+    assert attempted == []
+
+
+@pytest.mark.parametrize("failure", ["exists", "upload"])
+def test_native_restart_transfer_fails_fast_by_default_and_with_continue(
+    tmp_path, monkeypatch, failure
+):
+    import rompy.postprocess.transfer as transfer_module
+
+    run = _run(tmp_path)
+    run.run_id = "native-run"
+    calls = []
+
+    class Destination:
+        def __init__(self, destination):
+            self.destination = destination
+
+        def exists(self, target):
+            calls.append(("exists", target))
+            return failure == "exists" and self.destination.endswith("first")
+
+        def put(self, source, target):
+            calls.append(("put", target))
+            if failure == "upload" and self.destination.endswith("first"):
+                raise RuntimeError("upload failed")
+
+    monkeypatch.setattr(transfer_module, "get_transfer", Destination)
+    config = TransferPostprocessorConfig(
+        destinations=[
+            "oceanum://reserved-campaign/first",
+            "oceanum://reserved-campaign/second",
+        ],
+        artifact_types=[ArtifactType.TEXT],
+        restart_run_name=run.run_id,
+        restart_time=datetime(2023, 1, 1, 12, tzinfo=timezone.utc),
+        failure_policy=PostprocessFailurePolicy.CONTINUE,
+    )
+    assert config.failure_policy == PostprocessFailurePolicy.FAIL_FAST
+
+    result = TransferPostprocessor(config).process(
+        PostprocessContext.from_run_result(run, staging_dir=tmp_path)
+    )
+
+    assert isinstance(result, PostprocessFailure)
+    assert result.success is False
+    assert all("/second/" not in target for _, target in calls)
+    pairs = result.metadata["transfer"]["pairs"]
+    assert [pair["status"] for pair in pairs] == ["failed", "unattempted"]
+    assert pairs[1]["destination"] == (
+        "oceanum://reserved-campaign/second/native-run/20230101T120000Z/result.txt"
+    )
+
+
+def test_native_restart_transfer_rejects_mismatched_run_name_and_non_utc_time(tmp_path):
+    with pytest.raises(ValueError, match="timezone-aware UTC"):
+        TransferPostprocessorConfig(
+            destinations=["oceanum://reserved-campaign"],
+            restart_run_name="native-run",
+            restart_time=datetime(2023, 1, 1, 12),  # noqa: DTZ001 - deliberate invalid input
+        )
+    run = _run(tmp_path)
+    config = TransferPostprocessorConfig(
+        destinations=["oceanum://reserved-campaign"],
+        restart_run_name="wrong-run",
+        restart_time=datetime(2023, 1, 1, 12, tzinfo=timezone.utc),
+    )
+    with pytest.raises(ValueError, match="exact native run name"):
+        TransferPostprocessor(config).process(
+            PostprocessContext.from_run_result(run, staging_dir=tmp_path)
+        )
 
 
 def test_state_namespace_rejects_traversal_and_absolute_values():

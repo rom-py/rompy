@@ -127,6 +127,8 @@ class TransferPostprocessorConfig(BasePostprocessorConfig):
     failure_policy: PostprocessFailurePolicy = PostprocessFailurePolicy.CONTINUE
     max_retries: int = Field(0, ge=0, le=20)
     state_namespace: str = "transfer"
+    restart_run_name: str | None = None
+    restart_time: datetime | None = None
 
     @field_validator("state_namespace")
     @classmethod
@@ -137,6 +139,31 @@ class TransferPostprocessorConfig(BasePostprocessorConfig):
     def apply_required_alias(self):
         if self.required_outputs is not None:
             self.required = self.required_outputs
+        if (self.restart_run_name is None) != (self.restart_time is None):
+            raise ValueError("restart_run_name and restart_time must be configured together")
+        if self.restart_run_name is not None:
+            # Native restart paths are immutable. A partial fan-out must stop
+            # immediately rather than attempting later destinations.
+            object.__setattr__(self, "failure_policy", PostprocessFailurePolicy.FAIL_FAST)
+            if (
+                not self.restart_run_name
+                or Path(self.restart_run_name).name != self.restart_run_name
+                or "\\" in self.restart_run_name
+                or self.restart_run_name in {".", ".."}
+            ):
+                raise ValueError("restart_run_name must be one exact path component")
+            for destination in self.destinations:
+                parsed = urlsplit(destination)
+                if parsed.scheme.lower() != "oceanum" or not (
+                    parsed.netloc or parsed.path.strip("/")
+                ):
+                    raise ValueError(
+                        "native restart destination must be a scoped Oceanum prefix"
+                    )
+            if self.restart_time.tzinfo is None or self.restart_time.utcoffset() is None:
+                raise ValueError("restart_time must be timezone-aware UTC")
+            if self.restart_time.utcoffset().total_seconds() != 0:
+                raise ValueError("restart_time must be UTC")
         return self
 
     def get_postprocessor_class(self):
@@ -268,6 +295,11 @@ class TransferPostprocessor:
                 name = self.target_naming(source)
                 if not isinstance(name, str) or not name or Path(name).name != name:
                     raise ValueError("target naming strategy must return a safe basename")
+                if self.config.restart_run_name is not None:
+                    if self.config.restart_run_name != context.run_result.run_id:
+                        raise ValueError("restart_run_name must match the exact native run name")
+                    timestamp = self.config.restart_time.strftime("%Y%m%dT%H%M%SZ")
+                    name = f"{self.config.restart_run_name}/{timestamp}/{name}"
                 for destination_index, destination in enumerate(destinations):
                     evidence_target = _join(destination, name)
                     live_target = _join_live(destination, name)
@@ -296,12 +328,24 @@ class TransferPostprocessor:
                         continue
                     error = None
                     attempt = 0
-                    while attempt <= self.config.max_retries:
+                    native_restart = self.config.restart_run_name is not None
+                    transfer = None
+                    if native_restart:
+                        try:
+                            transfer = get_transfer(destination)
+                            if transfer.exists(live_target):
+                                error = "native restart destination already exists"
+                        except Exception as exc:  # noqa: BLE001 - backend boundary
+                            error = _redact(exc, destinations, (live_target,))
+                    retry_limit = 0 if native_restart else self.config.max_retries
+                    while attempt <= retry_limit and (error is None or not native_restart):
                         attempt += 1
                         try:
-                            # Credentials and signed query material are used
-                            # only on this live backend call.
-                            get_transfer(destination).put(source_path, live_target)
+                            # Generic registry lookup and backend construction
+                            # are retryable along with the upload itself.
+                            # Native destinations stay single-attempt.
+                            backend = transfer if native_restart else get_transfer(destination)
+                            backend.put(source_path, live_target)
                             error = None
                             break
                         except Exception as exc:  # noqa: BLE001 - backend boundary
@@ -353,6 +397,11 @@ class TransferPostprocessor:
                                 )
                             for skipped_source in sources[source_index + 1:]:
                                 skipped_name = self.target_naming(skipped_source)
+                                if self.config.restart_run_name is not None:
+                                    timestamp = self.config.restart_time.strftime("%Y%m%dT%H%M%SZ")
+                                    skipped_name = (
+                                        f"{self.config.restart_run_name}/{timestamp}/{skipped_name}"
+                                    )
                                 skipped_checksum = compute_source_checksum(
                                     skipped_source, context.output_dir or context.staging_dir
                                 )
