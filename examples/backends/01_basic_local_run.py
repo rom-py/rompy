@@ -13,6 +13,7 @@ from datetime import datetime
 from rompy.backends import LocalConfig
 from rompy.core.time import TimeRange
 from rompy.model import ModelRun
+from rompy.postprocess.config import NoopPostprocessorConfig
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -40,11 +41,13 @@ def main():
         command="echo 'Model execution completed'",  # Simple test command
     )
     success = model.run(backend=local_config)
-    logger.info(f"Model run {'succeeded' if success else 'failed'}")
+    logger.info(f"Model run {'succeeded' if success.success else 'failed'}")
 
     # Postprocess the results (no-op by default)
     logger.info("Running postprocessing...")
-    results = model.postprocess(processor="noop")
+    results = model.postprocess(
+        processor=NoopPostprocessorConfig(), processor_input=success
+    )
     logger.info(f"Postprocessing results: {results}")
 
 

@@ -21,6 +21,7 @@ from rompy.core.time import TimeRange
 
 # ROMPY imports
 from rompy.model import ModelRun
+from rompy.postprocess.config import NoopPostprocessorConfig
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -64,7 +65,7 @@ def example_local_basic():
 
         try:
             success = model.run(backend=config)
-            logger.info(f"✅ Model run {'succeeded' if success else 'failed'}")
+            logger.info(f"✅ Model run {'succeeded' if success.success else 'failed'}")
             logger.info("Key concepts: LocalConfig, timeout, command execution")
         except Exception as e:
             logger.error(f"❌ Model run failed: {e}")
@@ -116,7 +117,7 @@ def example_local_advanced():
 
         try:
             success = model.run(backend=config)
-            logger.info(f"✅ Model run {'succeeded' if success else 'failed'}")
+            logger.info(f"✅ Model run {'succeeded' if success.success else 'failed'}")
             logger.info("Key concepts: env_vars, shell=True, capture_output")
         except Exception as e:
             logger.error(f"❌ Model run failed: {e}")
@@ -162,7 +163,7 @@ def example_docker_basic():
 
         try:
             success = model.run(backend=config)
-            logger.info(f"✅ Model run {'succeeded' if success else 'failed'}")
+            logger.info(f"✅ Model run {'succeeded' if success.success else 'failed'}")
             logger.info("Key concepts: DockerConfig, image, cpu/memory limits, volumes")
         except Exception as e:
             logger.error(f"❌ Model run failed: {e}")
@@ -219,7 +220,7 @@ def example_docker_advanced():
 
         try:
             success = model.run(backend=config)
-            logger.info(f"✅ Model run {'succeeded' if success else 'failed'}")
+            logger.info(f"✅ Model run {'succeeded' if success.success else 'failed'}")
             logger.info(
                 "Key concepts: multiple volumes, resource allocation, container management"
             )
@@ -368,12 +369,14 @@ def example_postprocessing():
         logger.info("Step 1: Running model...")
         try:
             success = model.run(backend=config)
-            logger.info(f"✅ Model run {'succeeded' if success else 'failed'}")
+            logger.info(f"✅ Model run {'succeeded' if success.success else 'failed'}")
 
-            if success:
+            if success.success:
                 # Run postprocessing
                 logger.info("Step 2: Running postprocessing...")
-                results = model.postprocess(processor="noop")
+                results = model.postprocess(
+                    processor=NoopPostprocessorConfig(), processor_input=success
+                )
                 logger.info(f"✅ Postprocessing completed: {results}")
                 logger.info(
                     "Key concepts: complete workflow, model.run() + model.postprocess()"

@@ -2,6 +2,12 @@
 
 Rompy features a flexible plugin-based architecture that allows for extensible model execution and output processing. The system uses Python entry points to automatically discover and load plugins, making it easy to extend with custom implementations.
 
+Postprocessor configuration discovery is standardized on the
+`rompy.postprocess.config` entry-point group. The sibling
+`rompy.postprocess` group names runtime implementations; it is not consulted
+when loading a validated configuration. See [Postprocessor Protocol](postprocess_protocol.md)
+for the typed step/context ownership contract.
+
 ## Core Plugin Categories
 
 ROMPY implements three main plugin categories using Python entry points:
@@ -158,12 +164,27 @@ analysis = "mypackage.config:AnalysisPostprocessorConfig"
 
 The `noop` processor provides basic validation without processing:
 
+> **v2.0+**: Returns typed `PostprocessResult` instead of dict. See [Migration Guide](migration-v2.md).
+
 ```python
 from rompy.postprocess.config import NoopPostprocessorConfig
+from rompy.core.responses import PostprocessResult
 
 # Basic validation
 config = NoopPostprocessorConfig(validate_outputs=True)
-results = model.postprocess(processor=config)
+results: PostprocessResult = model.postprocess(processor=config, processor_input=run_result)
+
+# Use type narrowing for safe field access
+if results.success:
+    print(f"✅ Processing succeeded")
+    print(f"Generated {len(results.artifacts)} artifacts")
+    print(f"Duration: {results.timing.duration_seconds:.2f}s")
+    
+    # List artifacts with metadata
+    for artifact in results.artifacts:
+        print(f"  - {artifact.path.name} ({artifact.type.value}, {artifact.size_bytes} bytes)")
+else:
+    print(f"❌ Processing failed: {results.error}")
 
 # With custom configuration
 config = NoopPostprocessorConfig(
@@ -171,7 +192,7 @@ config = NoopPostprocessorConfig(
     timeout=3600,
     env_vars={"DEBUG": "1"}
 )
-results = model.postprocess(processor=config)
+results = model.postprocess(processor=config, processor_input=run_result)
 ```
 
 **From Configuration File:**
@@ -191,7 +212,7 @@ from rompy.postprocess.config import _load_processor_config
 
 # Load from file
 config = _load_processor_config("processor.yml")
-results = model.postprocess(processor=config)
+results = model.postprocess(processor=config, processor_input=run_result)
 ```
 
 ### Custom Postprocessor Configurations
@@ -234,26 +255,39 @@ class AnalysisPostprocessorConfig(BasePostprocessorConfig):
 
 Create the postprocessor implementation class:
 
+> **⚠️ v2.0 Breaking Change**: Starting in v2.0, postprocessors must return `PostprocessResult` (typed Pydantic model) instead of `Dict[str, Any]`. See the [Migration Guide](migration-v2.md) for details.
+
 ```python
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Any
+from rompy.core.responses import (
+    PostprocessResult,
+    PostprocessSuccess,
+    PostprocessFailure,
+    TimingInfo,
+    Artifact,
+    ArtifactType,
+    ModelRunSuccess,
+)
 
 class AnalysisPostprocessor:
     """Custom postprocessor for model analysis."""
 
-    def process(self, model_run, config: AnalysisPostprocessorConfig, **kwargs) -> Dict[str, Any]:
+    def process(self, run_result: ModelRunSuccess, config: AnalysisPostprocessorConfig, **kwargs) -> PostprocessResult:
         """Process model outputs with configuration.
 
         Args:
-            model_run: The ModelRun instance
+            run_result: The typed ModelRunSuccess from the run stage
             config: The AnalysisPostprocessorConfig instance
             **kwargs: Additional processor-specific parameters
 
         Returns:
-            dict: Processing results with success status
+            PostprocessResult: Typed result with success status, artifacts, and timing
         """
+        start_time = datetime.now(timezone.utc)
+        
         try:
-            output_dir = Path(model_run.output_dir) / model_run.run_id
+            output_dir = Path(run_result.output_dir or ".")
 
             # Use configuration parameters
             metrics = self._calculate_metrics(
@@ -262,29 +296,53 @@ class AnalysisPostprocessor:
                 output_format=config.output_format
             )
             
+            # Track generated artifacts
+            artifacts = []
+            
             if config.plot_config:
-                plots = self._generate_plots(output_dir, config.plot_config)
-            else:
-                plots = []
+                plot_files = self._generate_plots(output_dir, config.plot_config)
+                # Add plots as artifacts
+                for plot_file in plot_files:
+                    artifacts.append(Artifact(
+                        path=plot_file.relative_to(output_dir).as_posix(),
+                        artifact_type=ArtifactType.PLOT,
+                        size_bytes=plot_file.stat().st_size if plot_file.exists() else 0,
+                    ))
             
             # Optionally compress outputs
             if config.compress:
-                self._compress_outputs(output_dir)
+                compressed_files = self._compress_outputs(output_dir)
+                for cf in compressed_files:
+                    artifacts.append(Artifact(
+                        path=cf.relative_to(output_dir).as_posix(),
+                        artifact_type=ArtifactType.OTHER,
+                        size_bytes=cf.stat().st_size if cf.exists() else 0,
+                    ))
 
-            return {
-                "success": True,
-                "metrics": metrics,
-                "plots": plots,
-                "compressed": config.compress,
-                "message": "Analysis completed successfully"
-            }
+            return PostprocessSuccess(
+                run_id=run_result.run_id,
+                output_dir=str(output_dir),
+                validated=True,
+                artifacts=artifacts,
+                expected_outputs=list(run_result.expected_outputs),
+                missing_outputs=list(run_result.missing_outputs),
+                timing=TimingInfo(start_time=start_time, end_time=datetime.now(timezone.utc)),
+                metadata={
+                    "metrics": metrics,
+                    "compressed": config.compress,
+                }
+            )
 
         except Exception as e:
-            return {
-                "success": False,
-                "error": str(e),
-                "message": f"Analysis failed: {e}"
-            }
+            return PostprocessFailure(
+                run_id=run_result.run_id,
+                output_dir=str(output_dir),
+                error=str(e),
+                artifacts=[],
+                expected_outputs=list(run_result.expected_outputs),
+                missing_outputs=list(run_result.missing_outputs),
+                timing=TimingInfo(start_time=start_time, end_time=datetime.now(timezone.utc)),
+            )
 
     def _calculate_metrics(self, output_dir, metrics, output_format):
         """Calculate requested metrics."""
@@ -332,11 +390,11 @@ config = AnalysisPostprocessorConfig(
 # Use in model workflow
 model = ModelRun.from_file("model.yml")
 model.run(backend=backend_config)
-results = model.postprocess(processor=config)
+results = model.postprocess(processor=config, processor_input=run_result)
 
-if results["success"]:
-    print(f"Calculated metrics: {results['metrics']}")
-    print(f"Generated plots: {results['plots']}")
+if results.success:
+    print(f"Generated artifacts: {len(results.artifacts)}")
+    print(f"Metadata: {results.metadata}")
 ```
 
 **CLI Usage:**
@@ -384,9 +442,8 @@ processor_config = NoopPostprocessorConfig(
 
 results = model.pipeline(
     pipeline_backend="local",
-    run_backend="docker",
-    processor_config=processor_config,
-    run_kwargs={"image": "rompy/model:latest", "cpu": 4},
+    backend_config=DockerConfig(image="rompy/model:latest", cpu=4),
+    processor=processor_config,
     cleanup_on_failure=True
 )
 ```
@@ -399,50 +456,22 @@ Create custom pipeline backends for distributed or cloud execution:
 class CloudPipelineBackend:
     """Pipeline backend for cloud execution."""
 
-    def execute(self, model_run, run_backend, processor_config, **kwargs):
+    def execute(self, model_run, backend_config, processor, **kwargs):
         """Execute the complete pipeline.
 
         Args:
             model_run: The ModelRun instance
-            run_backend: Backend configuration for model execution
-            processor_config: BasePostprocessorConfig instance for postprocessing
+            backend_config: Backend configuration for model execution
+            processor: BasePostprocessorConfig instance for postprocessing
             **kwargs: Pipeline-specific parameters
 
         Returns:
-            dict: Pipeline execution results
+            PipelineResult: Typed pipeline success or failure envelope.
+
+        The implementation must return ``PipelineSuccess`` or ``PipelineFailure``;
+        do not return an untyped dictionary. Use the built-in local pipeline as the
+        reference for stage ordering and failure propagation.
         """
-        results = {
-            "success": False,
-            "run_id": model_run.run_id,
-            "stages_completed": []
-        }
-
-        try:
-            # Stage 1: Generate inputs
-            model_run.generate()
-            results["stages_completed"].append("generate")
-
-            # Stage 2: Submit to cloud
-            job_id = self._submit_cloud_job(model_run, run_backend, **kwargs)
-            results["job_id"] = job_id
-            results["stages_completed"].append("submit")
-
-            # Stage 3: Wait for completion
-            self._wait_for_completion(job_id)
-            results["stages_completed"].append("execute")
-
-            # Stage 4: Download and process results with configuration
-            outputs = self._download_results(job_id)
-            processed = self._process_outputs(outputs, processor_config)
-            results["outputs"] = processed
-            results["stages_completed"].append("postprocess")
-
-            results["success"] = True
-            return results
-
-        except Exception as e:
-            results["error"] = str(e)
-            return results
 ```
 
 ## Best Practices
@@ -450,7 +479,7 @@ class CloudPipelineBackend:
 ### Error Handling
 
 - Always wrap main logic in try-catch blocks
-- Return appropriate boolean/dict responses
+- Return typed success/failure result envelopes
 - Log errors with sufficient detail for debugging
 - Clean up resources on failure when possible
 

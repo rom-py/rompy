@@ -442,7 +442,7 @@ config = NoopPostprocessorConfig(
     env_vars={"DEBUG": "1"}
 )
 
-results = model_run.postprocess(processor=config)
+results = model_run.postprocess(processor=config, processor_input=run_result)
 ```
 
 **Key Parameters:**
@@ -466,12 +466,12 @@ config = NoopPostprocessorConfig(
 )
 
 # Use in postprocessing
-results = model_run.postprocess(processor=config)
+results = model_run.postprocess(processor=config, processor_input=run_result)
 
-if results["success"]:
+if results.success:
     print("Post-processing completed")
 else:
-    print(f"Post-processing failed: {results.get('error')}")
+    print(f"Post-processing failed: {results.error}")
 ```
 
 **From Configuration Files:**
@@ -483,7 +483,7 @@ from rompy.postprocess.config import _load_processor_config
 config = _load_processor_config("processor.yml")
 
 # Use configuration
-results = model_run.postprocess(processor=config)
+results = model_run.postprocess(processor=config, processor_input=run_result)
 ```
 
 **CLI Usage:**
@@ -671,7 +671,7 @@ config = AnalysisPostprocessorConfig(
     plot_config={"figsize": (10, 8), "dpi": 300}
 )
 
-success = model_run.postprocess(processor=config)
+success = model_run.postprocess(processor=config, processor_input=run_result)
 ```
 
 ### Configuration Validation
@@ -793,15 +793,15 @@ processor_config = NoopPostprocessorConfig(
 # Execute pipeline
 results = pipeline.execute(
     model_run=model_run,
-    run_backend=run_config,
-    processor_config=processor_config,
+    backend_config=run_config,
+    processor=processor_config,
     cleanup_on_failure=False
 )
 
-if results["success"]:
-    print(f"Pipeline completed: {results['stages_completed']}")
+if results.success:
+    print(f"Pipeline completed: {results.stages_completed}")
 else:
-    print(f"Pipeline failed: {results.get('error')}")
+    print(f"Pipeline failed: {results.error}")
 ```
 
 ## Best Practices
@@ -946,10 +946,12 @@ def test_full_workflow():
 
     # Test full workflow
     success = model_run.run(backend=config)
-    results = model_run.postprocess(processor="archive")
+    results = model_run.postprocess(
+        processor=NoopPostprocessorConfig(), processor_input=success
+    )
 
-    assert success is True
-    assert results["success"] is True
+    assert success.success is True
+    assert results.success is True
 ```
 
 For comprehensive testing examples, see the test suite in `tests/backends/`.
