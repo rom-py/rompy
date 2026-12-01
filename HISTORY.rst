@@ -33,13 +33,23 @@ are continually evolving. Contributions and feedback are welcome!
 Releases
 ********
 
-Unreleased
-__________
+0.7.0 (2026-12-01)
+___________________
+
+New Features
+------------
+* Misspelled field names are reported instead of silently ignored: a model given an unknown field that resembles one of its fields raises an error that suggests the field, e.g. ``Unknown field 'tmie'. Did you mean 'time'?``. By `@tomdurrant <https://github.com/tomdurrant>`_ (`#27 <https://github.com/rom-py/rompy/pull/27>`_).
+* ``DataBlob.copied_path`` gives the destination written by the last ``get()``, as a ``Path``. By `@tomdurrant <https://github.com/tomdurrant>`_ (`#36 <https://github.com/rom-py/rompy/pull/36>`_).
 
 Bug Fixes
 ---------
-* The check for misspelled fields accepts field aliases. Models could not be created with an
-  alias, e.g. the ``break`` parameter of rompy-xbeach's wave models.
+* The check for misspelled fields accepts field aliases. Models could not be created with an alias, e.g. the ``break`` parameter of rompy-xbeach's wave models (`#40 <https://github.com/rom-py/rompy/pull/40>`_).
+* ``DataBlob`` keeps the path it copied to as a ``Path``, the type ``get()`` returns, instead of a string (`#35 <https://github.com/rom-py/rompy/issues/35>`_).
+
+Internal Changes
+----------------
+* The documentation is restructured as the hub of the rompy sites: concept, how-to and plugin pages, a models page and a per-module reference, built in strict mode with the shared ``rompy-docs`` configuration. The notebooks are rendered on the `rompy-notebooks site <https://rom-py.github.io/rompy-notebooks/>`_ (`#39 <https://github.com/rom-py/rompy/pull/39>`_).
+* Docstrings and annotations shown in the API reference are corrected, including those of ``RompyBaseModel``, ``Filter`` and ``DataBoundary``.
 
 0.6.0 (2026-02-18)
 ___________________
