@@ -75,6 +75,13 @@ def find_minimum_distance(points: list[tuple[float, float]]) -> float:
 
 
 class DataBoundary(DataGrid):
+    """Gridded data along the open boundary of a model grid.
+
+    Selects data from a gridded source at points along the grid boundary, spaced by
+    `spacing` (or at the source grid spacing with `spacing="parent"`), with
+    `sel_method` choosing nearest-neighbour selection or interpolation.
+    """
+
     model_type: Literal["boundary"] = Field(
         default="data_boundary",
         description="Model type discriminator",
@@ -236,7 +243,7 @@ class BoundaryWaveStation(DataBoundary):
     )
     buffer: float = Field(
         default=2.0,
-        description="Space to buffer the grid bounding box if `filter_grid` is True",
+        description="Space to buffer the grid bounding box if `crop_data` is True",
     )
 
     def model_post_init(self, __context):
