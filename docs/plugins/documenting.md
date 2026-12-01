@@ -45,14 +45,13 @@ Rules that keep the sites consistent:
 
 ## The shared tooling: rompy-docs
 
-[rompy-docs](https://github.com/rom-py/rompy-docs) holds what the sites share: the build stack, the theme files, the `mkdocs.yml` template and helpers. Add it to the package's `docs` extra:
+[rompy-docs](https://github.com/rom-py/rompy-docs) holds what the sites share: the build stack, the theme files, the `mkdocs.yml` template and helpers. It is installed from GitHub, so list it in a `requirements-docs.txt` at the root of the repository, not in an extra of the package (PyPI does not accept dependencies on a git repository):
 
-```toml
-[project.optional-dependencies]
-docs = ["rompy-docs @ git+https://github.com/rom-py/rompy-docs.git"]
+```text
+rompy-docs @ git+https://github.com/rom-py/rompy-docs.git
 ```
 
-Installing it installs ProperDocs, Material for MkDocs, mkdocstrings, griffe-pydantic and markdown-exec at compatible versions. Then:
+Installing it (`pip install -r requirements-docs.txt`) installs ProperDocs, Material for MkDocs, mkdocstrings, griffe-pydantic and markdown-exec at compatible versions. Then:
 
 1. Copy the blocks of rompy-docs' `template.yml` into the site's `mkdocs.yml`, and add the site's own `site_name`, `site_url`, repository, `nav` and:
 
@@ -139,7 +138,7 @@ print(see_also("xbeach", ["wind", "forcing"]))
 
 ## A checklist for a new model site
 
-1. Add `rompy-docs` to the `docs` extra; copy `template.yml` into `mkdocs.yml`; set `extra.rompy.site`, `preload_modules: [rompy]` and the rompy inventory.
+1. Add `rompy-docs` to `requirements-docs.txt`; copy `template.yml` into `mkdocs.yml`; set `extra.rompy.site`, `preload_modules: [rompy]` and the rompy inventory.
 2. Run `rompy-docs sync`, then `rompy-docs check` until it reports no differences.
 3. Write the pages in the structure above, starting from [rompy-xbeach's](https://rom-py.github.io/rompy-xbeach/), with [How rompy-xbeach works](https://rom-py.github.io/rompy-xbeach/user-guide/how-it-works/) as the model for the "How it works" page.
 4. Convert docstring examples with `rompy-docs convert` and make them run.

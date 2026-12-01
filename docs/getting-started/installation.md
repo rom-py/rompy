@@ -23,7 +23,6 @@ pip install "rompy @ git+https://github.com/rom-py/rompy.git"
 | `extra` | gcsfs, zarr, cloudpathlib with the S3, GCS and Azure clients | Reading and writing cloud storage (`s3://`, `gs://`, `az://`) and zarr stores |
 | `test` | pytest, envyaml, coverage | Running the test suite |
 | `dev` | the `test` packages plus ruff, black and respx | Development |
-| `docs` | rompy-docs, mkdocs-jupyter | Building these docs |
 
 ```bash
 pip install "rompy[extra]"
