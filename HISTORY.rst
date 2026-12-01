@@ -33,12 +33,12 @@ are continually evolving. Contributions and feedback are welcome!
 Releases
 ********
 
-0.7.1 (2026-12-01)
+0.7.2 (2026-12-01)
 ___________________
 
 Internal Changes
 ----------------
-* The ``docs`` extra is removed. It depended on ``rompy-docs`` from GitHub, which PyPI does not accept in a package, so 0.7.0 was tagged but not published. The docs build installs ``requirements-docs.txt`` instead.
+* The ``docs`` extra installs ``rompy-docs`` from PyPI. It depended on the GitHub repository, which PyPI does not accept in a package, so 0.7.0 and 0.7.1 were tagged but not published.
 
 0.7.0 (2026-12-01)
 ___________________
