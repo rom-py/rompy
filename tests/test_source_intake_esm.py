@@ -119,6 +119,24 @@ def test_catalog_rows_in_window_covers_whole_periods():
     assert mask.tolist() == [True, True, False, True, True]
 
 
+def test_catalog_rows_in_window_reads_stamps_loaded_as_floats():
+    # A column of stamps with a blank is read by pandas as float64 (201709.0), as
+    # in NCI's barra2-ob53 datastore. The blank row is kept: its period is unknown.
+    rows = pd.DataFrame(
+        {
+            "start_time": [201709.0, 201710.0, 201711.0, np.nan],
+            "end_time": [201709.0, 201710.0, 201711.0, np.nan],
+        }
+    )
+    mask = catalog_rows_in_window(
+        rows,
+        ("start_time", "end_time"),
+        pd.Timestamp("2017-10-05"),
+        pd.Timestamp("2017-10-06"),
+    )
+    assert mask.tolist() == [False, True, False, True]
+
+
 def test_two_datasets_for_one_variable_are_an_error(datastore):
     source = SourceIntakeESM(catalog_uri=datastore)
     with pytest.raises(ValueError, match="version"):

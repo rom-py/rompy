@@ -240,7 +240,8 @@ _CATALOG_TIME_FORMATS = {
 
 def _catalog_period_bounds(stamps: pd.Series, end: bool) -> pd.Series:
     """Start (or exclusive end) of the periods named by catalogue time stamps."""
-    stamps = stamps.astype("string").str.strip()
+    # A stamp column with a blank is read as float64 by pandas: 201710 -> "201710.0"
+    stamps = stamps.astype("string").str.strip().str.replace(r"\.0*$", "", regex=True)
     bounds = pd.Series(pd.NaT, index=stamps.index, dtype="datetime64[ns]")
     for length, (fmt, period) in _CATALOG_TIME_FORMATS.items():
         rows = stamps.str.len() == length
@@ -276,7 +277,13 @@ def catalog_rows_in_window(
     first = _catalog_period_bounds(df[columns[0]], end=False)
     after_last = _catalog_period_bounds(df[columns[1]], end=True)
     overlap = (first <= pd.Timestamp(stop)) & (after_last > pd.Timestamp(start))
-    return overlap | first.isna() | after_last.isna()
+    unknown = first.isna() | after_last.isna()
+    if unknown.any():
+        logger.warning(
+            f"{int(unknown.sum())} of {len(df)} catalogue rows have no readable "
+            f"{columns} time stamps: they are kept"
+        )
+    return overlap | unknown
 
 
 def _merge_variable_datasets(datasets: list[xr.Dataset]) -> xr.Dataset:
