@@ -38,7 +38,6 @@ dependencies = [
     "matplotlib",
     "netcdf4",
     "numpy",
-    "oceanum",
     "owslib",
     "pandas",
     "pydantic>2",
@@ -104,10 +103,11 @@ az = "rompy.transfer.cloud:CloudTransfer"
 [project.optional-dependencies]
 test = ["pytest", "envyaml", "coverage"]
 extra = ["gcsfs", "zarr", "cloudpathlib[s3,gs,azure]"]
+datamesh = ["oceanum"]
 docs = [
     "rompy-docs>=0.1",
 ]
-dev = ["pytest", "envyaml", "coverage", "ruff", "black", "respx"]
+dev = ["pytest", "envyaml", "coverage", "ruff", "black", "respx", "oceanum"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
