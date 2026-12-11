@@ -33,6 +33,13 @@ are continually evolving. Contributions and feedback are welcome!
 Releases
 ********
 
+Unreleased
+__________
+
+Breaking Changes
+----------------
+* ``oceanum`` is an optional dependency, in the new ``datamesh`` extra: install ``rompy[datamesh]`` to use ``SourceDatamesh`` or ``oceanum://`` storage. It was installed with every rompy and pins ``zarr<3`` and ``numcodecs<0.16``, which conflicts with environments built on zarr 3. ``SourceDatamesh`` without it raises an ``ImportError`` that names the extra. The ``dev`` extra includes it.
+
 0.7.2 (2026-12-01)
 ___________________
 

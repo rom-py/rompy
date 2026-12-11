@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from functools import cached_property
 from pathlib import Path
-from typing import Literal, Optional, Union
+from typing import TYPE_CHECKING, Literal, Optional, Union
 import json
 import hashlib
 
@@ -14,12 +14,14 @@ import wavespectra
 import xarray as xr
 from intake.catalog import Catalog
 from intake.catalog.local import YAMLFileCatalog
-from oceanum.datamesh import Connector
 from pydantic import ConfigDict, Field, model_validator, PrivateAttr
 
 from rompy.core.filters import Filter
 from rompy.logging import get_logger
 from rompy.core.types import DatasetCoords, RompyBaseModel
+
+if TYPE_CHECKING:
+    from oceanum.datamesh import Connector
 
 logger = get_logger(__name__)
 
@@ -257,8 +259,15 @@ class SourceDatamesh(SourceBase):
         return f"SourceDatamesh(datasource={self.datasource})"
 
     @cached_property
-    def connector(self) -> Connector:
+    def connector(self) -> "Connector":
         """The Datamesh connector instance."""
+        try:
+            from oceanum.datamesh import Connector
+        except ImportError as e:
+            raise ImportError(
+                "SourceDatamesh needs the oceanum package: "
+                "pip install 'rompy[datamesh]'"
+            ) from e
         return Connector(token=self.token, **self.kwargs)
 
     @cached_property

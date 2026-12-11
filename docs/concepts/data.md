@@ -219,7 +219,7 @@ catalogued = SourceIntake(dataset_id="era5", catalog_uri="tests/data/catalog.yam
 print(list(catalogued.open().data_vars))
 ```
 
-`SourceDatamesh` differs from the others: it turns the crop filter into a query, so only the requested area and period are downloaded. It needs a Datamesh token, from the `token` field or the `DATAMESH_TOKEN` environment variable:
+`SourceDatamesh` differs from the others: it turns the crop filter into a query, so only the requested area and period are downloaded. It needs the `datamesh` extra (`pip install "rompy[datamesh]"`) and a Datamesh token, from the `token` field or the `DATAMESH_TOKEN` environment variable:
 
 ```python
 from rompy.core.source import SourceDatamesh
@@ -294,7 +294,7 @@ print(parse_scheme("tests/data/wind.csv"), parse_scheme("s3://bucket/bathy.nc"))
 | `file` (plain paths) | Local files; copy or link | |
 | `http`, `https` | Download only, with retries; a file already in the destination is not downloaded again | |
 | `s3`, `gs`, `az` | Cloud storage through [cloudpathlib](https://cloudpathlib.drivendata.org/); install `rompy[extra]` for the cloud clients | The provider's usual environment variables, e.g. `AWS_ACCESS_KEY_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `AZURE_STORAGE_CONNECTION_STRING` |
-| `oceanum` | Oceanum storage | `DATAMESH_TOKEN` |
+| `oceanum` | Oceanum storage; install `rompy[datamesh]` | `DATAMESH_TOKEN` |
 
 [`get_transfer`][rompy.transfer.registry.get_transfer] returns the transfer for a URI, and `DataBlob` uses it, so a remote file is fetched in the same way as a local one:
 
