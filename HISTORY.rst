@@ -33,6 +33,13 @@ are continually evolving. Contributions and feedback are welcome!
 Releases
 ********
 
+Unreleased
+__________
+
+New Features
+------------
+* ``SourceIntakeESM`` (``model_type: intake_esm``) reads datasets from an intake-esm datastore, such as the NCI catalogues. The search is the source's ``query`` plus the data object's variables; with a time crop, only the files that overlap it are opened. Each variable's dataset is opened separately, with the dask ``processes`` scheduler, and the datasets are merged. It needs the new ``esm`` extra.
+
 0.7.2 (2026-12-01)
 ___________________
 

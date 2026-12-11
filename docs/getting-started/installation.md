@@ -21,8 +21,9 @@ pip install "rompy @ git+https://github.com/rom-py/rompy.git"
 | Extra | Adds | Needed for |
 |---|---|---|
 | `extra` | gcsfs, zarr, cloudpathlib with the S3, GCS and Azure clients | Reading and writing cloud storage (`s3://`, `gs://`, `az://`) and zarr stores |
+| `esm` | [intake-esm](https://intake-esm.readthedocs.io/) | Reading intake-esm datastores (`SourceIntakeESM`) |
 | `test` | pytest, envyaml, coverage | Running the test suite |
-| `dev` | the `test` packages plus ruff, black and respx | Development |
+| `dev` | the `test` packages plus ruff, black, respx and intake-esm | Development |
 | `docs` | [rompy-docs](https://github.com/rom-py/rompy-docs) | Building these docs |
 
 ```bash
