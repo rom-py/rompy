@@ -237,7 +237,7 @@ wind = DataGrid(
 )
 ```
 
-The files are opened with the dask `processes` scheduler, one dataset at a time, because netCDF4/HDF5 is not thread-safe. Compute the result with the `processes` scheduler too, from a script file rather than standard input.
+The files are opened with the dask `processes` scheduler, one dataset at a time, because netCDF4/HDF5 is not thread-safe. Load the result with the `processes` scheduler too, from a script file rather than standard input, and write it once loaded: xarray cannot write netCDF from dask arrays under the `processes` scheduler, because its write lock cannot be pickled.
 
 `SourceDatamesh` differs from the others: it turns the crop filter into a query, so only the requested area and period are downloaded. It needs a Datamesh token, from the `token` field or the `DATAMESH_TOKEN` environment variable:
 

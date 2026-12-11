@@ -321,8 +321,10 @@ class SourceIntakeESM(SourceBase):
 
     Files are opened one dataset at a time with the dask ``processes`` scheduler:
     netCDF4/HDF5 is not thread-safe, and opening many files from threads (as
-    intake-esm's ``to_dataset_dict`` does) can fail with ``NetCDF: HDF error``. Use
-    the ``processes`` scheduler, from a script file, when computing the result too.
+    intake-esm's ``to_dataset_dict`` does) can fail with ``NetCDF: HDF error``. Load
+    the result with the ``processes`` scheduler too, from a script file, before
+    writing it: xarray cannot write netCDF from dask arrays under the ``processes``
+    scheduler, because its write lock cannot be pickled.
 
     Needs the ``esm`` extra: ``pip install "rompy[esm]"``.
 
