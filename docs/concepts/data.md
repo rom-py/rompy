@@ -206,6 +206,7 @@ With `idw`, points with too few stations within `tolerance` get missing values; 
 |---|---|---|---|
 | [`SourceFile`][rompy.core.source.SourceFile] | `file` | Any file xarray can open | `uri`, `kwargs` for `xarray.open_dataset`, `variable` to return one variable |
 | [`SourceIntake`][rompy.core.source.SourceIntake] | `intake` | A dataset in an [intake](https://intake.readthedocs.io/) catalogue | `dataset_id`, and `catalog_uri` or `catalog_yaml`, `kwargs` for the dataset's parameters |
+| [`SourceIntakeESM`][rompy.core.source.SourceIntakeESM] | `intake_esm` | Files listed in an [intake-esm](https://intake-esm.readthedocs.io/) datastore | `catalog_uri`, `query` for the search, `xarray_open_kwargs`, `time_columns` |
 | [`SourceDatamesh`][rompy.core.source.SourceDatamesh] | `datamesh` | A datasource on Oceanum [Datamesh](https://docs.oceanum.io/datamesh/index.html) | `datasource`, `token` (default from the environment), `kwargs` for the connector |
 | [`SourceWavespectra`][rompy.core.source.SourceWavespectra] | `wavespectra` | Wave spectra, with a wavespectra reader | `uri`, `reader` (e.g. `read_swan`, `read_ww3`), `kwargs` |
 | [`SourceTimeseriesCSV`][rompy.core.source.SourceTimeseriesCSV] | `csv` | A time series in a CSV file | `filename`, `tcol` (time column), `read_csv_kwargs` |
@@ -218,6 +219,25 @@ from rompy.core.source import SourceIntake
 catalogued = SourceIntake(dataset_id="era5", catalog_uri="tests/data/catalog.yaml")
 print(list(catalogued.open().data_vars))
 ```
+
+`SourceIntakeESM` reads an intake-esm datastore, such as the catalogues of CMIP data or of the collections at NCI. It needs the `esm` extra (`pip install "rompy[esm]"`). The search is `query` plus the data object's `variables`, so `query` holds only what is fixed, such as the model, frequency and version. When the data object has a time crop, only the files that overlap it are opened, from the catalogue's `start_time` and `end_time` columns (`time_columns`). Each variable is opened as its own dataset and the datasets are merged, dropping scalar coordinates that differ between them, such as the height of temperature and wind. A query that leaves two datasets for one variable, for example the same files under two versions, is an error:
+
+```python
+from rompy.core.data import DataGrid
+from rompy.core.source import SourceIntakeESM
+
+wind = DataGrid(
+    id="air",
+    source=SourceIntakeESM(
+        catalog_uri="/g/data/dk92/catalog/v2/esm/barra2-ob53/catalog.json",
+        query={"source_id": "BARRA-R2", "freq": "1hr", "version": "latest"},
+    ),
+    variables=["uas", "vas", "psl"],
+    coords={"t": "time", "x": "lon", "y": "lat"},
+)
+```
+
+The files are opened with the dask `processes` scheduler, one dataset at a time, because netCDF4/HDF5 is not thread-safe. Load the result with the `processes` scheduler too, from a script file rather than standard input, and write it once loaded: xarray cannot write netCDF from dask arrays under the `processes` scheduler, because its write lock cannot be pickled.
 
 `SourceDatamesh` differs from the others: it turns the crop filter into a query, so only the requested area and period are downloaded. It needs a Datamesh token, from the `token` field or the `DATAMESH_TOKEN` environment variable:
 

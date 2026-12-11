@@ -228,6 +228,219 @@ class SourceIntake(SourceBase):
         return self.catalog[self.dataset_id](**self.kwargs).to_dask()
 
 
+# Length of a catalogue time stamp -> its format and the period it covers
+_CATALOG_TIME_FORMATS = {
+    4: ("%Y", pd.DateOffset(years=1)),
+    6: ("%Y%m", pd.DateOffset(months=1)),
+    8: ("%Y%m%d", pd.DateOffset(days=1)),
+    10: ("%Y%m%d%H", pd.DateOffset(hours=1)),
+    12: ("%Y%m%d%H%M", pd.DateOffset(minutes=1)),
+}
+
+
+def _catalog_period_bounds(stamps: pd.Series, end: bool) -> pd.Series:
+    """Start (or exclusive end) of the periods named by catalogue time stamps."""
+    # A stamp column with a blank is read as float64 by pandas: 201710 -> "201710.0"
+    stamps = stamps.astype("string").str.strip().str.replace(r"\.0*$", "", regex=True)
+    bounds = pd.Series(pd.NaT, index=stamps.index, dtype="datetime64[ns]")
+    for length, (fmt, period) in _CATALOG_TIME_FORMATS.items():
+        rows = stamps.str.len() == length
+        if rows.any():
+            times = pd.to_datetime(stamps[rows], format=fmt, errors="coerce")
+            bounds[rows] = times + period if end else times
+    return bounds
+
+
+def catalog_rows_in_window(
+    df: pd.DataFrame, columns: tuple[str, str], start, stop
+) -> pd.Series:
+    """Rows of an intake-esm catalogue whose files overlap a time window.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        The catalogue table.
+    columns : tuple of str
+        The columns with the first and last period of each file, as compact time
+        stamps (``YYYY``, ``YYYYMM``, ``YYYYMMDD``, ``YYYYMMDDHH`` or
+        ``YYYYMMDDHHMM``). A file covers the whole of its last period: ``201710``
+        ends at 2017-11-01 00:00.
+    start, stop : datetime-like
+        The window, inclusive.
+
+    Returns
+    -------
+    pandas.Series
+        A boolean mask. Rows whose stamps cannot be read are kept.
+
+    """
+    first = _catalog_period_bounds(df[columns[0]], end=False)
+    after_last = _catalog_period_bounds(df[columns[1]], end=True)
+    overlap = (first <= pd.Timestamp(stop)) & (after_last > pd.Timestamp(start))
+    unknown = first.isna() | after_last.isna()
+    if unknown.any():
+        logger.warning(
+            f"{int(unknown.sum())} of {len(df)} catalogue rows have no readable "
+            f"{columns} time stamps: they are kept"
+        )
+    return overlap | unknown
+
+
+def _merge_variable_datasets(datasets: list[xr.Dataset]) -> xr.Dataset:
+    """Merge one dataset per variable, dropping scalar variables that conflict.
+
+    Per-variable files often carry a scalar coordinate that differs between them,
+    e.g. ``height`` 1.5 m for air temperature and 10 m for wind.
+    """
+    conflicting = set()
+    seen = {}
+    for ds in datasets:
+        for name, var in ds.variables.items():
+            if var.ndim != 0:
+                continue
+            if name in seen and not seen[name].identical(var):
+                conflicting.add(name)
+            seen.setdefault(name, var)
+    if conflicting:
+        logger.info(
+            f"Dropping scalar variables that differ between datasets: {sorted(conflicting)}"
+        )
+    datasets = [ds.drop_vars(conflicting, errors="ignore") for ds in datasets]
+    return xr.merge(
+        datasets, compat="no_conflicts", join="exact", combine_attrs="drop_conflicts"
+    )
+
+
+class SourceIntakeESM(SourceBase):
+    """Source dataset from an intake-esm datastore.
+
+    The datastore is searched with ``query`` plus the requested variables, and,
+    when the run period is known, only the files that overlap it are opened. Each
+    variable is opened as its own dataset (datastores such as NCI's group them by
+    variable), and the datasets are merged.
+
+    Files are opened one dataset at a time with the dask ``processes`` scheduler:
+    netCDF4/HDF5 is not thread-safe, and opening many files from threads (as
+    intake-esm's ``to_dataset_dict`` does) can fail with ``NetCDF: HDF error``. Load
+    the result with the ``processes`` scheduler too, from a script file, before
+    writing it: xarray cannot write netCDF from dask arrays under the ``processes``
+    scheduler, because its write lock cannot be pickled.
+
+    Needs the ``esm`` extra: ``pip install "rompy[esm]"``.
+
+    """
+
+    model_type: Literal["intake_esm"] = Field(
+        default="intake_esm",
+        description="Model type discriminator",
+    )
+    catalog_uri: str | Path = Field(
+        description="The URI of the intake-esm datastore (its JSON description)",
+    )
+    query: dict[str, str | list[str]] = Field(
+        default={},
+        description=(
+            "Search terms for the datastore, e.g. the model, frequency and version. "
+            "The variables are added from the data object."
+        ),
+    )
+    xarray_open_kwargs: dict = Field(
+        default={"chunks": {}},
+        description="Keyword arguments for opening each file with xarray",
+    )
+    time_columns: tuple[str, str] | None = Field(
+        default=("start_time", "end_time"),
+        description=(
+            "Catalogue columns with each file's first and last period, used to open "
+            "only the files in the run period; None to open every file found"
+        ),
+    )
+
+    def __str__(self) -> str:
+        return f"SourceIntakeESM(catalog_uri={self.catalog_uri}, query={self.query})"
+
+    def _datastore(self):
+        try:
+            import intake_esm
+        except ImportError as e:
+            raise ImportError(
+                "SourceIntakeESM needs the intake-esm package: pip install 'rompy[esm]'"
+            ) from e
+        return intake_esm.esm_datastore(str(self.catalog_uri))
+
+    def _search(self, variables: list, tslice):
+        import intake_esm
+
+        cat = self._datastore()
+        query = dict(self.query)
+        variable_column = cat.esmcat.aggregation_control.variable_column_name
+        if variables:
+            query[variable_column] = list(variables)
+        found = cat.search(**query)
+        if tslice is not None and self.time_columns is not None:
+            missing = [c for c in self.time_columns if c not in found.df.columns]
+            if missing:
+                logger.warning(
+                    f"Datastore has no {missing} columns: opening every file found"
+                )
+            else:
+                rows = catalog_rows_in_window(
+                    found.df, self.time_columns, tslice.start, tslice.stop
+                )
+                found = intake_esm.esm_datastore(
+                    {"esmcat": found.esmcat.model_dump(), "df": found.df[rows]}
+                )
+        return found, variable_column
+
+    def _open(self, variables: list | None = None, tslice=None) -> xr.Dataset:
+        import dask
+
+        variables = variables or []
+
+        found, variable_column = self._search(variables, tslice)
+        keys = sorted(found.keys())
+        if not keys:
+            raise ValueError(
+                f"No datasets in {self.catalog_uri} match {self.query} with variables "
+                f"{list(variables)} in the run period"
+            )
+        per_variable = found.keys_info()[variable_column].value_counts()
+        repeated = per_variable[per_variable > 1]
+        if not repeated.empty:
+            raise ValueError(
+                f"More than one dataset for variables {list(repeated.index)} in "
+                f"{self.catalog_uri}: {keys}. Refine the query, e.g. with a version."
+            )
+        logger.info(f"Opening {len(keys)} datasets from {self.catalog_uri}")
+        with dask.config.set(scheduler="processes"):
+            datasets = [
+                found[key](xarray_open_kwargs=self.xarray_open_kwargs).to_dask()
+                for key in keys
+            ]
+        return _merge_variable_datasets(datasets)
+
+    def open(
+        self,
+        variables: list | None = None,
+        filters: Filter | None = None,
+        coords: DatasetCoords | None = None,
+        **kwargs,
+    ) -> xr.Dataset:
+        """Return the filtered dataset object.
+
+        Overridden from the base class to search the datastore for the requested
+        variables and the files in the time crop of ``filters``.
+
+        """
+        tslice = None
+        if filters and coords is not None:
+            tslice = filters.crop.get(coords.t)
+        ds = self._open(variables=variables, tslice=tslice)
+        if filters:
+            ds = filters(ds)
+        return ds
+
+
 class SourceDatamesh(SourceBase):
     """Source dataset from Datamesh.
 

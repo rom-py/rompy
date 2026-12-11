@@ -71,6 +71,7 @@ base = "rompy.core.config:BaseConfig"
 [project.entry-points."rompy.source"]
 file = "rompy.core.source:SourceFile"
 intake = "rompy.core.source:SourceIntake"
+intake_esm = "rompy.core.source:SourceIntakeESM"
 datamesh = "rompy.core.source:SourceDatamesh"
 wavespectra = "rompy.core.source:SourceWavespectra"
 "csv:timeseries" = "rompy.core.source:SourceTimeseriesCSV"
@@ -104,10 +105,11 @@ az = "rompy.transfer.cloud:CloudTransfer"
 [project.optional-dependencies]
 test = ["pytest", "envyaml", "coverage"]
 extra = ["gcsfs", "zarr", "cloudpathlib[s3,gs,azure]"]
+esm = ["intake-esm"]
 docs = [
     "rompy-docs>=0.1",
 ]
-dev = ["pytest", "envyaml", "coverage", "ruff", "black", "respx"]
+dev = ["pytest", "envyaml", "coverage", "ruff", "black", "respx", "intake-esm"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

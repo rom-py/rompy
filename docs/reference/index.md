@@ -12,7 +12,7 @@ Model plugins build on these classes. Their own references, for example [rompy-x
 | [Grids](grid.md) | `rompy.core.grid` | `BaseGrid`, `RegularGrid` |
 | [Data](data.md) | `rompy.core.data` | `DataBlob`, `DataPoint`, `DataGrid` |
 | [Boundaries](boundary.md) | `rompy.core.boundary` | `DataBoundary`, `BoundaryWaveStation` |
-| [Sources](source.md) | `rompy.core.source` | `SourceFile`, `SourceIntake`, `SourceDatamesh`, `SourceWavespectra`, `SourceTimeseriesCSV` |
+| [Sources](source.md) | `rompy.core.source` | `SourceFile`, `SourceIntake`, `SourceIntakeESM`, `SourceDatamesh`, `SourceWavespectra`, `SourceTimeseriesCSV` |
 | [Filters](filters.md) | `rompy.core.filters` | `Filter` |
 | [Spectra](spectrum.md) | `rompy.core.spectrum` | `Frequency`, `LogFrequency` |
 | [Base types](types.md) | `rompy.core.types` | `RompyBaseModel`, `DatasetCoords`, `Bbox` |
